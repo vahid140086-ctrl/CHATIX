@@ -7,32 +7,33 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.Contacts
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { ChatixApp() }
+        setContent {
+            ChatixApp()
+        }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatixApp() {
     var dark by remember { mutableStateOf(false) }
     var tab by remember { mutableIntStateOf(0) }
 
-    val scheme = if (dark) darkColorScheme(
-        primary = androidx.compose.ui.graphics.Color(0xFF168BFF)
-    ) else lightColorScheme(
-        primary = androidx.compose.ui.graphics.Color(0xFF087CF0)
-    )
+    val scheme = if (dark) darkColorScheme() else lightColorScheme()
 
     CompositionLocalProvider(
         LocalLayoutDirection provides LayoutDirection.Rtl
@@ -41,12 +42,7 @@ fun ChatixApp() {
             Scaffold(
                 topBar = {
                     CenterAlignedTopAppBar(
-                        title = {
-                            Text(
-                                "CHATIX",
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
+                        title = { Text("CHATIX") }
                     )
                 },
                 bottomBar = {
@@ -62,43 +58,25 @@ fun ChatixApp() {
                             NavigationBarItem(
                                 selected = tab == index,
                                 onClick = { tab = index },
-                                icon = {
-                                    Icon(icons[index], contentDescription = label)
-                                },
+                                icon = { Icon(icons[index], contentDescription = label) },
                                 label = { Text(label) }
                             )
                         }
                     }
                 }
             ) { padding ->
-                Column(
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(padding)
-                        .padding(16.dp)
                 ) {
                     when (tab) {
                         0 -> ChatList()
-                        1 -> Text(
-                            "مخاطبین CHATIX",
-                            style = MaterialTheme.typography.headlineSmall
+                        1 -> CenterMessage("مخاطبین")
+                        2 -> SettingsPage(
+                            dark = dark,
+                            onDarkChange = { dark = it }
                         )
-                        2 -> {
-                            Text(
-                                "تنظیمات",
-                                style = MaterialTheme.typography.headlineSmall
-                            )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("حالت تاریک")
-                                Spacer(Modifier.width(12.dp))
-                                Switch(
-                                    checked = dark,
-                                    onCheckedChange = { dark = it }
-                                )
-                            }
-                        }
                     }
                 }
             }
@@ -106,42 +84,70 @@ fun ChatixApp() {
     }
 }
 
+data class ChatItem(
+    val name: String,
+    val message: String,
+    val time: String
+)
+
 @Composable
 fun ChatList() {
     val chats = listOf(
-        "به CHATIX خوش آمدی",
-        "گفتگوی دوستان",
-        "دستیار هوشمند CHATIX"
+        ChatItem("علی", "سلام، خوبی؟", "۱۰:۳۰"),
+        ChatItem("محمد", "پیامت رو دیدم", "دیروز"),
+        ChatItem("گروه دوستان", "جلسه چه ساعتیه؟", "دیروز")
     )
 
-    Text(
-        "آخرین گفتگوها",
-        style = MaterialTheme.typography.headlineSmall
-    )
-
-    Spacer(Modifier.height(12.dp))
-
-    LazyColumn {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp)
+    ) {
         items(chats) { chat ->
-            Card(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 5.dp)
+                    .padding(vertical = 12.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Default.AccountCircle,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(42.dp)
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Text(chat)
-                }
+                Text(chat.name, style = MaterialTheme.typography.titleMedium)
+                Text(chat.message, style = MaterialTheme.typography.bodyMedium)
+                Text(chat.time, style = MaterialTheme.typography.labelSmall)
             }
+            HorizontalDivider()
+        }
+    }
+}
+
+@Composable
+fun CenterMessage(message: String) {
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(message)
+    }
+}
+
+@Composable
+fun SettingsPage(
+    dark: Boolean,
+    onDarkChange: (Boolean) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(20.dp)
+    ) {
+        Text("تنظیمات", style = MaterialTheme.typography.headlineSmall)
+        Spacer(modifier = Modifier.height(20.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("حالت تاریک")
+            Switch(
+                checked = dark,
+                onCheckedChange = onDarkChange
+            )
         }
     }
 }
