@@ -1,6 +1,7 @@
 package com.chatix.messenger
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -36,7 +37,9 @@ data class ChatMessage(
 data class ChatContact(
     val name: String,
     val phone: String,
-    val messages: List<ChatMessage> = emptyList()
+    val messages: List<ChatMessage> = emptyList(),
+    val uid: String = "",
+    val chatId: String = ""
 )
 
 class MainActivity : ComponentActivity() {
@@ -74,7 +77,9 @@ fun loadChats(context: android.content.Context): List<ChatContact> {
                 ChatContact(
                     obj.getString("name"),
                     obj.getString("phone"),
-                    messages
+                    messages = messages,
+                    uid = obj.optString("uid", ""),
+                    chatId = obj.optString("chatId", "")
                 )
             )
         }
@@ -91,6 +96,8 @@ fun saveChats(context: android.content.Context, chats: List<ChatContact>) {
         val obj = JSONObject()
         obj.put("name", chat.name)
         obj.put("phone", chat.phone)
+        obj.put("uid", chat.uid)
+        obj.put("chatId", chat.chatId)
 
         val messages = JSONArray()
         chat.messages.forEach { message ->
@@ -114,6 +121,8 @@ fun saveChats(context: android.content.Context, chats: List<ChatContact>) {
 @Composable
 fun MainChatApp() {
     val context = LocalContext.current
+    val db = remember { FirebaseFirestore.getInstance() }
+    val auth = remember { FirebaseAuth.getInstance() }
     var chats by remember { mutableStateOf(loadChats(context)) }
     var selectedPhone by remember { mutableStateOf<String?>(null) }
     var tab by remember { mutableIntStateOf(0) }
@@ -194,15 +203,31 @@ fun MainChatApp() {
                         selected != null -> {
                             ChatScreen(
                                 chat = selected,
+                                currentUid = auth.currentUser?.uid.orEmpty(),
                                 onSend = { message ->
-                                    val updated = chats.map {
-                                        if (it.phone == selected.phone) {
-                                            it.copy(
-                                                messages = it.messages + ChatMessage(message, true)
-                                            )
-                                        } else it
+                                    if (selected.chatId.isBlank()) {
+                                        Toast.makeText(context, "این گفتگو آنلاین نیست؛ مخاطب را دوباره اضافه کن", Toast.LENGTH_LONG).show()
+                                    } else {
+                                        val chatRef = db.collection("chats").document(selected.chatId)
+                                        val messageData = hashMapOf(
+                                            "senderId" to auth.currentUser?.uid.orEmpty(),
+                                            "text" to message,
+                                            "createdAt" to FieldValue.serverTimestamp()
+                                        )
+                                        chatRef.collection("messages").add(messageData)
+                                            .addOnSuccessListener {
+                                                chatRef.update(
+                                                    mapOf(
+                                                        "lastMessage" to message,
+                                                        "updatedAt" to FieldValue.serverTimestamp(),
+                                                        "lastMessageAt" to FieldValue.serverTimestamp()
+                                                    )
+                                                )
+                                            }
+                                            .addOnFailureListener { error ->
+                                                Toast.makeText(context, "ارسال ناموفق: ${error.localizedMessage}", Toast.LENGTH_LONG).show()
+                                            }
                                     }
-                                    updateChats(updated)
                                 }
                             )
                         }
@@ -237,14 +262,51 @@ fun MainChatApp() {
                 AddContactDialog(
                     onDismiss = { showAdd = false },
                     onSave = { name, phone ->
-                        if (name.isNotBlank() && phone.isNotBlank()) {
-                            val existing = chats.any { it.phone == phone }
-                            if (!existing) {
-                                updateChats(
-                                    chats + ChatContact(name.trim(), phone.trim())
-                                )
-                            }
+                        val email = phone.trim().lowercase()
+                        val currentUid = auth.currentUser?.uid
+                        if (name.isBlank() || email.isBlank()) {
+                            android.widget.Toast.makeText(context, "نام و ایمیل را وارد کن", 0).show()
+                        } else if (currentUid == null) {
+                            android.widget.Toast.makeText(context, "ابتدا وارد حساب شو", 0).show()
+                        } else if (chats.any { it.phone.equals(email, true) }) {
+                            android.widget.Toast.makeText(context, "این مخاطب قبلاً اضافه شده", 0).show()
                             showAdd = false
+                        } else {
+                            db.collection("users").whereEqualTo("email", email).limit(1).get()
+                                .addOnSuccessListener { result ->
+                                    if (result.isEmpty) {
+                                        android.widget.Toast.makeText(context, "کاربری با این ایمیل پیدا نشد", 1).show()
+                                    } else {
+                                        val userDoc = result.documents.first()
+                                        val partnerUid = userDoc.getString("uid") ?: userDoc.id
+                                        if (partnerUid == currentUid) {
+                                            android.widget.Toast.makeText(context, "نمی‌توانی خودت را اضافه کنی", 1).show()
+                                        } else {
+                                            val members = listOf(currentUid, partnerUid).sorted()
+                                            val chatId = members.joinToString("_")
+                                            val chatData = mapOf(
+                                                "members" to members,
+                                                "updatedAt" to FieldValue.serverTimestamp(),
+                                                "lastMessage" to "",
+                                                "lastMessageAt" to FieldValue.serverTimestamp()
+                                            )
+                                            db.collection("chats").document(chatId)
+                                                .set(chatData, com.google.firebase.firestore.SetOptions.merge())
+                                                .addOnSuccessListener {
+                                                    val displayName = userDoc.getString("displayName")?.takeIf { it.isNotBlank() } ?: name.trim()
+                                                    updateChats(chats + ChatContact(displayName, email, uid = partnerUid, chatId = chatId))
+                                                    showAdd = false
+                                                    android.widget.Toast.makeText(context, "مخاطب اضافه شد", 0).show()
+                                                }
+                                                .addOnFailureListener { error ->
+                                                    android.widget.Toast.makeText(context, "خطا در ساخت گفتگو: ${error.localizedMessage}", 1).show()
+                                                }
+                                        }
+                                    }
+                                }
+                                .addOnFailureListener { error ->
+                                    android.widget.Toast.makeText(context, "خطا در جستجوی کاربر: ${error.localizedMessage}", 1).show()
+                                }
                         }
                     }
                 )
@@ -347,9 +409,30 @@ fun ContactsScreen(
 @Composable
 fun ChatScreen(
     chat: ChatContact,
+    currentUid: String,
     onSend: (String) -> Unit
 ) {
     var draft by remember(chat.phone) { mutableStateOf("") }
+    var onlineMessages by remember(chat.chatId) { mutableStateOf(chat.messages) }
+
+    DisposableEffect(chat.chatId, currentUid) {
+        val registration = if (chat.chatId.isNotBlank()) {
+            FirebaseFirestore.getInstance()
+                .collection("chats").document(chat.chatId)
+                .collection("messages")
+                .orderBy("createdAt")
+                .addSnapshotListener { snapshot, error ->
+                    if (error == null && snapshot != null) {
+                        onlineMessages = snapshot.documents.mapNotNull { document ->
+                            val text = document.getString("text") ?: return@mapNotNull null
+                            val senderId = document.getString("senderId").orEmpty()
+                            ChatMessage(text, senderId == currentUid)
+                        }
+                    }
+                }
+        } else null
+        onDispose { registration?.remove() }
+    }
 
     Column(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -358,13 +441,13 @@ fun ChatScreen(
                 .fillMaxWidth(),
             contentPadding = PaddingValues(12.dp)
         ) {
-            if (chat.messages.isEmpty()) {
+            if (onlineMessages.isEmpty()) {
                 item {
                     EmptyScreen("گفتگو با ${chat.name}", "اولین پیامت را بنویس")
                 }
             }
 
-            items(chat.messages) { message ->
+            items(onlineMessages) { message ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = if (message.mine)
@@ -443,7 +526,7 @@ fun AddContactDialog(
                 OutlinedTextField(
                     value = phone,
                     onValueChange = { phone = it },
-                    label = { Text("شماره تلفن") },
+                    label = { Text("ایمیل حساب CHATIX") },
                     singleLine = true
                 )
             }
@@ -644,7 +727,7 @@ fun AuthScreen() {
                                     val uid = auth.currentUser!!.uid
                                     val data = hashMapOf(
                                         "uid" to uid,
-                                        "email" to email.trim(),
+                                        "email" to email.trim().lowercase(),
                                         "displayName" to name.trim(),
                                         "createdAt" to FieldValue.serverTimestamp()
                                     )
