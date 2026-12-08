@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "685832388768",
+    "project_id": "chatix-c43ec",
+    "storage_bucket": "chatix-c43ec.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:685832388768:android:51ff924014e0de96c909c5",
+        "android_client_info": {
+          "package_name": "com.chatix.messenger"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCAxAKKCH4go9Dlt8_l6a4eU7NdWDMnZIg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
