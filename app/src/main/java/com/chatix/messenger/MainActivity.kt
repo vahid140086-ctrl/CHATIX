@@ -19,8 +19,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FieldValue
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -108,7 +112,7 @@ fun saveChats(context: android.content.Context, chats: List<ChatContact>) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatixApp() {
+fun MainChatApp() {
     val context = LocalContext.current
     var chats by remember { mutableStateOf(loadChats(context)) }
     var selectedPhone by remember { mutableStateOf<String?>(null) }
@@ -527,6 +531,181 @@ fun EmptyScreen(title: String, subtitle: String) {
                 subtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+@Composable
+fun ChatixApp() {
+    val auth = remember { FirebaseAuth.getInstance() }
+    var user by remember { mutableStateOf(auth.currentUser) }
+
+    DisposableEffect(auth) {
+        val listener = FirebaseAuth.AuthStateListener {
+            user = it.currentUser
+        }
+        auth.addAuthStateListener(listener)
+        onDispose {
+            auth.removeAuthStateListener(listener)
+        }
+    }
+
+    if (user == null) {
+        AuthScreen()
+    } else {
+        MainChatApp()
+    }
+}
+
+@Composable
+fun AuthScreen() {
+    val auth = remember { FirebaseAuth.getInstance() }
+    val db = remember { FirebaseFirestore.getInstance() }
+
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
+    var register by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+
+    CompositionLocalProvider(
+        LocalLayoutDirection provides LayoutDirection.Rtl
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                "CHATIX",
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+
+            Text(
+                if (register) "ساخت حساب کاربری" else "ورود به حساب کاربری",
+                style = MaterialTheme.typography.titleLarge
+            )
+
+            Spacer(Modifier.height(24.dp))
+
+            if (register) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("نام شما") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(10.dp))
+            }
+
+            OutlinedTextField(
+                value = email,
+                onValueChange = { email = it },
+                label = { Text("ایمیل") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(Modifier.height(10.dp))
+
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text("رمز عبور (حداقل ۶ کاراکتر)") },
+                visualTransformation = PasswordVisualTransformation(),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(Modifier.height(18.dp))
+
+            Button(
+                onClick = {
+                    if (email.isBlank() || password.length < 6 ||
+                        (register && name.isBlank())
+                    ) {
+                        message = "اطلاعات را کامل و صحیح وارد کن"
+                    } else {
+                        loading = true
+                        message = ""
+
+                        if (register) {
+                            auth.createUserWithEmailAndPassword(
+                                email.trim(),
+                                password
+                            ).addOnCompleteListener { task ->
+                                if (task.isSuccessful) {
+                                    val uid = auth.currentUser!!.uid
+                                    val data = hashMapOf(
+                                        "uid" to uid,
+                                        "email" to email.trim(),
+                                        "displayName" to name.trim(),
+                                        "createdAt" to FieldValue.serverTimestamp()
+                                    )
+
+                                    db.collection("users")
+                                        .document(uid)
+                                        .set(data)
+                                        .addOnCompleteListener { saveTask ->
+                                            loading = false
+                                            if (!saveTask.isSuccessful) {
+                                                message = "حساب ساخته شد، اما ذخیره مشخصات ناموفق بود: ${saveTask.exception?.localizedMessage}"
+                                            }
+                                        }
+                                } else {
+                                    loading = false
+                                    message = task.exception?.localizedMessage
+                                        ?: "ثبت‌نام انجام نشد"
+                                }
+                            }
+                        } else {
+                            auth.signInWithEmailAndPassword(
+                                email.trim(),
+                                password
+                            ).addOnCompleteListener { task ->
+                                loading = false
+                                if (!task.isSuccessful) {
+                                    message = task.exception?.localizedMessage
+                                        ?: "ورود ناموفق بود"
+                                }
+                            }
+                        }
+                    }
+                },
+                enabled = !loading,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    if (loading) "لطفاً صبر کن..."
+                    else if (register) "ثبت‌نام" else "ورود"
+                )
+            }
+
+            TextButton(
+                onClick = {
+                    register = !register
+                    message = ""
+                },
+                enabled = !loading
+            ) {
+                Text(
+                    if (register) "قبلاً حساب دارم؛ ورود"
+                    else "حساب ندارم؛ ثبت‌نام"
+                )
+            }
+
+            if (message.isNotBlank()) {
+                Text(
+                    message,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
         }
     }
 }
